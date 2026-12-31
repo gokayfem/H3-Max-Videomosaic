@@ -1,9 +1,8 @@
 """Prepare first/last-frame experiments and retain measured improvements."""
 
 import numpy as np
-from PIL import Image
 
-from .media import contact_sheet, decode
+from .media import contact_sheet, decode, save_rgb
 from .pipeline import analyze, load_analysis, load_assignment
 from .plan import I2V, jobs_for
 
@@ -62,8 +61,7 @@ def prepare_guidance(workspace, count=16):
             anchor = np.clip(frame + delta, 0, 255).astype(np.uint8)
             relative = f"keyframes/{ident}-{label}.jpg"
             path = workspace.path(relative)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            Image.fromarray(anchor).save(path, quality=95)
+            save_rgb(path, anchor, quality=95)
             paths.append(relative)
             previews.append((f"{ident} {kind} {label}", anchor))
         motion = {

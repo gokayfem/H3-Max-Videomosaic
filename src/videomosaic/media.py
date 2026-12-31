@@ -9,7 +9,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw
 
 
 def capture(path):
@@ -68,22 +67,39 @@ def load_array(path, mmap=False):
     return np.load(path, allow_pickle=False, mmap_mode="r" if mmap else None)
 
 
+def save_rgb(path, frame, quality):
+    """Encode an RGB frame, keeping Unicode paths portable on Windows."""
+    path = Path(path)
+    suffix = path.suffix.lower()
+    options = [cv2.IMWRITE_JPEG_QUALITY, quality] if suffix in (".jpg", ".jpeg") else []
+    ok, data = cv2.imencode(suffix, cv2.cvtColor(frame, cv2.COLOR_RGB2BGR), options)
+    if not ok:
+        raise ValueError(f"Could not encode image: {path.name}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data.tobytes())
+
+
 def contact_sheet(items, path, columns=4, thumb=(480, 270)):
     if not items:
         return
     width, height = thumb
-    sheet = Image.new(
-        "RGB", (columns * width, math.ceil(len(items) / columns) * (height + 28)), (20, 20, 20)
-    )
-    draw = ImageDraw.Draw(sheet)
+    rows = math.ceil(len(items) / columns)
+    sheet = np.full((rows * (height + 28), columns * width, 3), 20, dtype=np.uint8)
     for index, (label, frame) in enumerate(items):
-        picture = Image.fromarray(frame)
-        picture.thumbnail(thumb)
+        h, w = frame.shape[:2]
+        scale = min(1, width / w, height / h)
+        tw, th = max(1, round(w * scale)), max(1, round(h * scale))
         x, y = index % columns * width, index // columns * (height + 28)
-        sheet.paste(picture, (x + (width - picture.width) // 2, y + (height - picture.height) // 2))
-        draw.text((x + 8, y + height + 6), label, fill="white")
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    sheet.save(path, quality=90)
+        left, top = x + (width - tw) // 2, y + (height - th) // 2
+        sheet[top : top + th, left : left + tw] = cv2.resize(
+            frame, (tw, th), interpolation=cv2.INTER_AREA
+        )
+        caption = sheet[y + height : y + height + 28, x : x + width]
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        (text_width, _), _ = cv2.getTextSize(label, font, 1, 1)
+        size = min(0.42, max(1, width - 16) / max(1, text_width))
+        cv2.putText(caption, label, (8, 18), font, size, (255, 255, 255), 1, cv2.LINE_AA)
+    save_rgb(path, sheet, quality=90)
 
 
 def ffmpeg_path():
